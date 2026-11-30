@@ -11,7 +11,11 @@
 
 /* Keep the original namespace so reflashing does not rotate an already paired
  * board's stable UID or Bearer credential. */
+#if CONFIG_CMPP_OTA_TEST_DEVICE
+#define IDENTITY_NAMESPACE "cmpp_uart_light"
+#else
 #define IDENTITY_NAMESPACE "mcp_light"
+#endif
 #define SALT_KEY "uid_salt"
 #define DISPLAY_NAME_KEY "display_name"
 #define HOSTNAME_KEY "hostname"

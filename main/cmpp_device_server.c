@@ -28,12 +28,12 @@ static bool constant_time_token_equal(const char *provided,
     }
     const size_t provided_length = strlen(provided);
     const size_t expected_length = strlen(expected);
-    volatile unsigned char difference =
-        (unsigned char)(provided_length ^ expected_length);
+    if (provided_length != expected_length) {
+        return false;
+    }
+    volatile unsigned char difference = 0;
     for (size_t index = 0; index < expected_length; ++index) {
-        const unsigned char provided_byte =
-            index < provided_length ? (unsigned char)provided[index] : 0U;
-        difference |= provided_byte ^ (unsigned char)expected[index];
+        difference |= (unsigned char)provided[index] ^ (unsigned char)expected[index];
     }
     return difference == 0U;
 }

@@ -2,7 +2,13 @@
 #pragma once
 #include "sdkconfig.h"
 
-#if CONFIG_CMPP_VOICE_BOARD
+#if CONFIG_CMPP_OTA_TEST_DEVICE
+#define BOARD_PROFILE_ID "caelus.ota-test.v1"
+#define BOARD_DEVICE_TYPE "cmpp-ota-test"
+#define BOARD_SERVER_NAME "Caelus OTA Test Device"
+#define BOARD_DISPLAY_NAME_PREFIX "Caelus OTA"
+#define BOARD_SERVER_DESCRIPTION "Paired firmware update test device"
+#elif CONFIG_CMPP_VOICE_BOARD
 #define BOARD_PROFILE_ID "caelus.voice-terminal.v1"
 #define BOARD_DEVICE_TYPE "cmpp-voice-terminal"
 #define BOARD_SERVER_NAME "Caelus CMPP Voice Terminal"

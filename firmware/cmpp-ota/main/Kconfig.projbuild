@@ -1,0 +1,4 @@
+rsource "../../../main/Kconfig.projbuild"
+config CMPP_OTA_TEST_DEVICE
+    bool
+    default y

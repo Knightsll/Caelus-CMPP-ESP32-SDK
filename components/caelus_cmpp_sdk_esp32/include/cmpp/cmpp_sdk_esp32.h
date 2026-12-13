@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define CMPP_ESP32_SDK_VERSION "1.0.0"
+#define CMPP_ESP32_SDK_VERSION "1.1.0"
 
 typedef struct cmpp_esp32_sdk cmpp_esp32_sdk_t;
 

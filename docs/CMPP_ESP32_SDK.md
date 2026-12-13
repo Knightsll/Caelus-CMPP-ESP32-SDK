@@ -1,7 +1,7 @@
 # CMPP ESP32 SDK 快速接入
 
 `components/caelus_cmpp_sdk_esp32` 是产品无关的 ESP-IDF 集成层，当前版本为
-1.0.0。它把 CMPP Core、MCP/MQTT Adapter 和 ESP32 平台能力组合成一个稳定的
+1.1.0。它把 CMPP Core、MCP/MQTT Adapter 和 ESP32 平台能力组合成一个稳定的
 产品入口，但不会定义任何最终的开关、灯控、继电器或传感器能力。
 
 ## 责任边界
@@ -55,6 +55,42 @@ void app_main(void)
 `cmpp_esp32_sdk_start()` 必须在所有 capability 注册后调用。启动后的 SDK 持有
 Wi-Fi、BLE、HTTP、mDNS 和 MQTT 等长期服务，生命周期持续到设备重启。
 
+## 状态变化推送
+
+SDK 1.1.0 继续使用 CMPP 1.0。产品需要同时更新仓库内的 Core、MCP Adapter
+和 `components/mcp-c-sdk`，并开启 `CONFIG_MCP_HTTP_SSE_ENABLE`。
+
+- 通过 CMPP 执行的动作由 Core 处理。每次 `CMPP_EFFECT_COMMITTED` 会推进
+  `state_version` 并唤醒通知任务。幂等重放、`no_effect` 和 `unknown` 不会触发。
+- 墙壁开关、本地按键、UART 主动上报等外部变化由产品处理。先校验反馈、按业务字段
+  去重并更新 `observe` 可读的完整快照，释放驱动锁，再从普通任务调用下方接口。
+  同一条已提交命令的重复回显不应再次调用。迟到的实测反馈如果改变了可见状态，
+  仍应触发一次更新。
+
+```c
+cmpp_status_t on_external_change_committed(cmpp_esp32_sdk_t *sdk)
+{
+    return cmpp_runtime_state_changed(cmpp_esp32_sdk_runtime(sdk));
+}
+```
+
+该接口会使用元数据锁并遵守 `persist_state_version`。不要在中断、读取回调、
+每个音频帧或每次 PWM 刷新中调用。开启持久化时每次推进版本都会写入 NVS，
+因此产品层应合并高频渐变并保留最终状态。适配器用一个任务通知位合并网络事件，
+首个变化立即安排发送，随后每 50 ms 至多再发送一次。默认任务栈为 4096 字节。
+
+### 两个独立会话验收
+
+1. 已鉴权的 A 打开 SSE，订阅 `cmpp://state` 并读取初始版本。在测试窗口内停用
+   测试客户端自身的定时读。让 B 单独发出可恢复的控制，或触发本地开关。
+2. A 应收到 `notifications/resources/updated`，仅回读该设备并核对同一 UID、
+   已推进的版本和目标状态。B 的命令回执单独核对。重复相同请求号不应触发新通知。
+3. 取消 A 的订阅并再次变化，A 应收不到更新。重新建立会话后先订阅再读完整状态，
+   然后重复第 2 步。恢复测试前的设备状态。
+
+通知为尽力投递。客户端断线后应恢复异步轮询、重新订阅并补读。详见
+[MCP 绑定](CMPP_MCP_BINDING.md#state-subscriptions)。
+
 ## 配网与持久化
 
 默认启用 BLE 配网，使用 Espressif protocomm Security 1 和 PoP。配对工具先
@@ -88,8 +124,8 @@ Token。新产品应选择自己的稳定 namespace。
 ## 安全与容量
 
 MCP endpoint 强制校验设备独有 Bearer Token。仓库内 vendored Espressif
-`mcp-c-sdk` 2.0.1 仅增加运行时服务端鉴权回调，因为上游固定 Kconfig Token
-无法承载 BLE 配网生成的每设备凭据；修改范围和来源见
+`mcp-c-sdk` 2.0.1 增加运行时服务端鉴权回调和已注册资源的变更通知入口。
+修改范围和来源见
 [第三方依赖说明](THIRD_PARTY_NOTICES.md)。
 
 开发默认 PoP `caelus1234` 只能用于测试。量产必须注入唯一 PoP，并通过二维码或

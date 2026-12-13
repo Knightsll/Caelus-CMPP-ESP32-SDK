@@ -31,6 +31,8 @@ struct cmpp_runtime {
     cache_entry_t *cache;
     size_t next_cache;
     uint64_t state_version;
+    cmpp_state_signal_t state_signal;
+    void *state_context;
     cmpp_lock_handle_t metadata_lock;
     cmpp_lock_handle_t execution_lock;
 };
@@ -386,6 +388,48 @@ static uint64_t state_version_snapshot(cmpp_runtime_t *runtime)
                                        runtime->metadata_lock);
     }
     return version;
+}
+
+cmpp_status_t cmpp_runtime_set_state_signal(cmpp_runtime_t *runtime,
+                                             cmpp_state_signal_t signal,
+                                             void *context)
+{
+    if (!runtime) return CMPP_ERR_INVALID_ARGUMENT;
+    if (!runtime->platform.lock_acquire(runtime->platform.context,
+                                        runtime->metadata_lock, CMPP_WAIT_FOREVER))
+        return CMPP_ERR_TIMEOUT;
+    runtime->state_signal = signal;
+    runtime->state_context = context;
+    runtime->platform.lock_release(runtime->platform.context, runtime->metadata_lock);
+    return CMPP_OK;
+}
+
+static uint64_t advance_state(cmpp_runtime_t *runtime)
+{
+    runtime->platform.lock_acquire(runtime->platform.context,
+                                   runtime->metadata_lock, CMPP_WAIT_FOREVER);
+    ++runtime->state_version;
+    if (runtime->config.persist_state_version &&
+        runtime->platform.storage_write) {
+        cmpp_status_t storage_status = runtime->platform.storage_write(
+            runtime->platform.context, STATE_VERSION_KEY,
+            &runtime->state_version, sizeof(runtime->state_version));
+        if (storage_status != CMPP_OK && runtime->platform.log) {
+            runtime->platform.log(runtime->platform.context, CMPP_LOG_WARN,
+                                  "could not persist state version");
+        }
+    }
+    const uint64_t version = runtime->state_version;
+    if (runtime->state_signal) runtime->state_signal(runtime->state_context);
+    runtime->platform.lock_release(runtime->platform.context, runtime->metadata_lock);
+    return version;
+}
+
+cmpp_status_t cmpp_runtime_state_changed(cmpp_runtime_t *runtime)
+{
+    if (!runtime) return CMPP_ERR_INVALID_ARGUMENT;
+    advance_state(runtime);
+    return CMPP_OK;
 }
 
 static bool supports_command(const capability_record_t *record,
@@ -890,23 +934,7 @@ cmpp_status_t cmpp_runtime_dispatch(cmpp_runtime_t *runtime,
                                               cmpp_status_string(status));
     }
     if (response->effect == CMPP_EFFECT_COMMITTED) {
-        runtime->platform.lock_acquire(runtime->platform.context,
-                                       runtime->metadata_lock,
-                                       CMPP_WAIT_FOREVER);
-        ++runtime->state_version;
-        if (runtime->config.persist_state_version &&
-            runtime->platform.storage_write) {
-            cmpp_status_t storage_status = runtime->platform.storage_write(
-                runtime->platform.context, STATE_VERSION_KEY,
-                &runtime->state_version, sizeof(runtime->state_version));
-            if (storage_status != CMPP_OK && runtime->platform.log) {
-                runtime->platform.log(runtime->platform.context, CMPP_LOG_WARN,
-                                      "could not persist state version");
-            }
-        }
-        response->state_version = runtime->state_version;
-        runtime->platform.lock_release(runtime->platform.context,
-                                       runtime->metadata_lock);
+        response->state_version = advance_state(runtime);
     } else {
         response->state_version = state_version_snapshot(runtime);
     }

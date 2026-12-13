@@ -5051,6 +5051,18 @@ TEST_CASE("test_resources_updated_notification_targets_subscribers", "[mcp][prot
                                                &outbuf, &outlen));
     ESP_ERROR_CHECK(esp_mcp_mgr_req_destroy_response(handle, outbuf));
 
+    /* Caelus: a mutation in another session only invalidates the URI for
+     * subscribers. No resource list churn and no implicit writer delivery. */
+    ESP_ERROR_CHECK(esp_mcp_mgr_set_request_context(handle, "sess-b", "user-b", true));
+    mcp_test_reset_emit_capture();
+    esp_mcp_notify_resource_updated(mcp, "device://other");
+    TEST_ASSERT_EQUAL_INT(0, s_emit_count);
+    esp_mcp_notify_resource_updated(mcp, "device://subscribed");
+    TEST_ASSERT_EQUAL_INT(1, s_emit_count);
+    TEST_ASSERT_EQUAL_STRING("sess-a", s_emit_session_history[0]);
+    TEST_ASSERT_NOT_NULL(strstr(s_emit_history[0], "notifications/resources/updated"));
+    TEST_ASSERT_NOT_NULL(strstr(s_emit_history[0], "device://subscribed"));
+
     mcp_test_reset_emit_capture();
     ESP_ERROR_CHECK(esp_mcp_remove_resource(mcp, res_sub));
     int updated_index = -1;

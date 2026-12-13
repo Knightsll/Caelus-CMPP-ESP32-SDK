@@ -227,6 +227,16 @@ void cmpp_value_deinit(cmpp_runtime_t *runtime, cmpp_value_t *value);
 
 cmpp_status_t cmpp_runtime_get_info(cmpp_runtime_t *runtime,
                                     cmpp_runtime_info_t *info);
+/* State invalidations are independent of command receipts. Called under the
+ * metadata lock: only signal a worker, never block or call back into CMPP. */
+typedef void (*cmpp_state_signal_t)(void *context);
+cmpp_status_t cmpp_runtime_set_state_signal(cmpp_runtime_t *runtime,
+                                             cmpp_state_signal_t signal,
+                                             void *context);
+/* Task context only. Call after publishing a changed, coherent observation
+ * from outside dispatch (e.g. a local switch). Do not echo a committed write. */
+cmpp_status_t cmpp_runtime_state_changed(cmpp_runtime_t *runtime);
+
 cmpp_status_t cmpp_runtime_set_event_callback(cmpp_runtime_t *runtime,
                                               cmpp_event_callback_t callback,
                                               void *context);

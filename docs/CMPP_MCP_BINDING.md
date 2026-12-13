@@ -75,3 +75,22 @@ The adapter stores the latest event separately and emits it through MCP
 the authoritative synchronous receipt remains the tool result. MCP notification
 failure does not change the hardware effect or receipt.
 
+
+## State subscriptions
+
+On the authenticated Streamable HTTP connection, keep the SSE stream open and
+subscribe to `cmpp://state` using `resources/subscribe`. Read a baseline after
+subscribing. Each subscribed session can receive the following invalidation
+even when another session initiated the change.
+
+```json
+{"jsonrpc":"2.0","method":"notifications/resources/updated","params":{"uri":"cmpp://state"}}
+```
+
+A committed effect or an explicit driver call to `cmpp_runtime_state_changed`
+advances the state version and wakes a bounded worker. The worker coalesces
+bursts. Read the latest snapshot using `resources/read` and reconcile its UID,
+version and capability values. Expect skipped versions during bursts.
+The notification carries no command ID and cannot resolve an unknown receipt.
+On reconnect, renew the subscription and read a fresh snapshot. Keep a
+periodic audit and fall back to polling if delivery fails.

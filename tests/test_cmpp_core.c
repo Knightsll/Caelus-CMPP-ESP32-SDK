@@ -604,6 +604,11 @@ static void test_heap_stability(cmpp_runtime_t *runtime,
     assert(atomic_load(&platform->active_allocations) == baseline);
 }
 
+static void count_state(void *context)
+{
+    ++*(unsigned *)context;
+}
+
 int main(void)
 {
     test_platform_t platform = {0};
@@ -617,15 +622,32 @@ int main(void)
     test_events_t events = {0};
     cmpp_runtime_t *runtime = make_runtime(&platform, &module, &events);
 
+    unsigned signals = 0;
+    assert(cmpp_runtime_set_state_signal(runtime, count_state, &signals) == CMPP_OK);
     test_validation_and_idempotency(runtime, &module, &events);
+    assert(signals == 2U); /* replay and rejection do not publish */
+    assert(cmpp_runtime_set_state_signal(runtime, NULL, NULL) == CMPP_OK);
     test_concurrency_and_deadline(runtime, &module);
+    unsigned effects = 0;
+    assert(cmpp_runtime_set_state_signal(runtime, count_state, &effects) == CMPP_OK);
     test_failure_effects(runtime, &module);
+    assert(effects == 1U); /* only failed + committed, never no_effect */
+    assert(cmpp_runtime_set_state_signal(runtime, NULL, NULL) == CMPP_OK);
     test_mcp_and_in_process_mapping(runtime, &module);
     test_mqtt_mapping(runtime);
     test_heap_stability(runtime, &platform, &module);
 
     cmpp_runtime_info_t info;
     assert(cmpp_runtime_get_info(runtime, &info) == CMPP_OK);
+    const uint64_t prior_version = info.state_version;
+    const unsigned prior_receipts = events.count;
+    assert(signals == 2U);
+    assert(cmpp_runtime_set_state_signal(runtime, count_state, &signals) == CMPP_OK);
+    assert(cmpp_runtime_state_changed(NULL) == CMPP_ERR_INVALID_ARGUMENT);
+    assert(cmpp_runtime_state_changed(runtime) == CMPP_OK);
+    assert(signals == 3U && events.count == prior_receipts);
+    assert(cmpp_runtime_get_info(runtime, &info) == CMPP_OK);
+    assert(info.state_version == prior_version + 1);
     const uint64_t persisted_version = info.state_version;
     assert(platform.stored && platform.stored_version == persisted_version);
     cmpp_runtime_destroy(runtime);

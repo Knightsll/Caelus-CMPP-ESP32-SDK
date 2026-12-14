@@ -12,7 +12,10 @@
 #include "esp_mcp_tool.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 
+#define STATE_DIRTY 1U
+#define STATE_STOP  2U
 #define RESOURCE_COUNT 6U
 
 struct cmpp_mcp_adapter {
@@ -22,11 +25,38 @@ struct cmpp_mcp_adapter {
     esp_mcp_resource_t *resources[RESOURCE_COUNT];
     SemaphoreHandle_t state_lock;
     bool event_callback_installed;
+    TaskHandle_t state_worker;
+    SemaphoreHandle_t state_stopped;
     char *latest_result;
     char *latest_event;
 };
 
 static cmpp_mcp_adapter_t *s_active_adapter;
+
+/* A single dirty bit keeps bounded memory under rapid fades. Network writes
+ * never run under the runtime metadata lock or in a device driver callback. */
+static void signal_state(void *context)
+{
+    cmpp_mcp_adapter_t *adapter = context;
+    xTaskNotify(adapter->state_worker, STATE_DIRTY, eSetBits);
+}
+
+static void publish_state(void *context)
+{
+    cmpp_mcp_adapter_t *adapter = context;
+    for (;;) {
+        uint32_t flags = 0;
+        xTaskNotifyWait(0, UINT32_MAX, &flags, portMAX_DELAY);
+        if (flags & STATE_STOP) break;
+        if (flags & STATE_DIRTY) {
+            esp_mcp_notify_resource_updated(adapter->mcp, CMPP_MCP_RESOURCE_STATE);
+            /* Deliver the first change immediately and keep a trailing edge. */
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
+    }
+    xSemaphoreGive(adapter->state_stopped);
+    vTaskDelete(NULL);
+}
 
 static char *duplicate_text(const char *text)
 {
@@ -341,6 +371,17 @@ cmpp_status_t cmpp_mcp_adapter_create(
         return CMPP_ERR_INTERNAL;
     }
     adapter->event_callback_installed = true;
+    adapter->state_stopped = xSemaphoreCreateBinary();
+    if (!adapter->state_stopped ||
+        xTaskCreate(publish_state, "cmpp_state", 4096, adapter, 4,
+                    &adapter->state_worker) != pdPASS) {
+        cmpp_mcp_adapter_destroy(adapter);
+        return CMPP_ERR_NO_MEMORY;
+    }
+    if (cmpp_runtime_set_state_signal(runtime, signal_state, adapter) != CMPP_OK) {
+        cmpp_mcp_adapter_destroy(adapter);
+        return CMPP_ERR_INTERNAL;
+    }
     s_active_adapter = adapter;
     *output = adapter;
     return CMPP_OK;
@@ -354,6 +395,12 @@ void cmpp_mcp_adapter_destroy(cmpp_mcp_adapter_t *adapter)
     if (s_active_adapter == adapter) {
         s_active_adapter = NULL;
     }
+    if (adapter->state_worker) {
+        (void)cmpp_runtime_set_state_signal(adapter->runtime, NULL, NULL);
+        xTaskNotify(adapter->state_worker, STATE_STOP, eSetBits);
+        xSemaphoreTake(adapter->state_stopped, portMAX_DELAY);
+    }
+    if (adapter->state_stopped) vSemaphoreDelete(adapter->state_stopped);
     if (adapter->event_callback_installed) {
         (void)cmpp_runtime_set_event_callback(adapter->runtime, NULL, NULL);
     }

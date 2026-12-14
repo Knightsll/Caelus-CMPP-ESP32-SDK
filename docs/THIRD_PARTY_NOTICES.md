@@ -14,3 +14,7 @@ source-visible extension that lets the HTTP server validate a runtime
 per-device Bearer credential; this is required because provisioning creates a
 unique credential and the upstream 2.0.1 server otherwise accepts only a
 compile-time fixed token. Other managed component sources are not modified.
+
+The Caelus addition `esp_mcp_notify_resource_updated` in the vendored engine
+exposes the existing per-URI, session-scoped emitter for changes to registered
+resources. The extension uses the same subscription table as add/remove.

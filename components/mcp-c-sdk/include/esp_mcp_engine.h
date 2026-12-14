@@ -96,6 +96,10 @@ esp_err_t esp_mcp_remove_tool(esp_mcp_t *mcp, esp_mcp_tool_t *tool);
  */
 esp_err_t esp_mcp_add_resource(esp_mcp_t *mcp, esp_mcp_resource_t *res);
 
+/** Caelus extension: invalidate an existing URI for subscribed sessions.
+ * Best effort. Does not add/remove the resource or change its list. */
+void esp_mcp_notify_resource_updated(esp_mcp_t *mcp, const char *uri);
+
 /**
  * @brief Remove a resource from the MCP instance
  *

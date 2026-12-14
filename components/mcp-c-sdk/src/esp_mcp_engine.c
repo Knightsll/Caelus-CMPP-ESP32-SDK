@@ -326,6 +326,12 @@ static void esp_mcp_emit_resource_updated(esp_mcp_t *mcp, const char *uri)
     cJSON_free(s);
 }
 
+/* Caelus extension for resource mutations outside the requesting session. */
+void esp_mcp_notify_resource_updated(esp_mcp_t *mcp, const char *uri)
+{
+    esp_mcp_emit_resource_updated(mcp, uri);
+}
+
 static const char *esp_mcp_task_status_to_str(esp_mcp_task_status_t st);
 
 static bool esp_mcp_task_status_is_terminal(esp_mcp_task_status_t st)
